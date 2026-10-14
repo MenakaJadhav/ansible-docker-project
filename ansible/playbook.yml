@@ -1,3 +1,4 @@
+
 ---
 - name: Build and deploy the Docker application
   hosts: local
@@ -9,3 +10,31 @@
       ansible.builtin.command:
         cmd: docker compose up -d --build
         chdir: "{{ playbook_dir }}/.."
+      register: compose_result
+      changed_when: >-
+        'Creating' in compose_result.stdout or
+        'Recreating' in compose_result.stdout or
+        'Building' in compose_result.stderr or
+        'Started' in compose_result.stderr
+
+    - name: Wait for the application container to become healthy
+      ansible.builtin.command:
+        cmd: docker inspect --format={{ '{{' }}.State.Health.Status{{ '}}' }} ansible-docker-project-app-1
+      register: app_health
+      changed_when: false
+      retries: 10
+      delay: 5
+      until: app_health.stdout == "healthy"
+
+    - name: Verify the application responds over HTTP
+      ansible.builtin.uri:
+        url: http://localhost:5000
+        method: GET
+        status_code: 200
+        return_content: true
+      register: app_response
+
+    - name: Display application response
+      ansible.builtin.debug:
+        msg: "{{ app_response.content }}"
+
