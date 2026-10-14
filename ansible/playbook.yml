@@ -1,4 +1,5 @@
 
+
 ---
 - name: Build and deploy the Docker application
   hosts: local
@@ -7,24 +8,34 @@
 
   tasks:
     - name: Build and start the application with Docker Compose
+      community.docker.docker_compose_v2:
+        project_src: "{{ playbook_dir }}/.."
+        state: present
+        build: always
+
+    - name: Get the application container ID
       ansible.builtin.command:
-        cmd: docker compose up -d --build
+        cmd: docker compose ps -q app
         chdir: "{{ playbook_dir }}/.."
-      register: compose_result
-      changed_when: >-
-        'Creating' in compose_result.stdout or
-        'Recreating' in compose_result.stdout or
-        'Building' in compose_result.stderr or
-        'Started' in compose_result.stderr
+      register: app_container
+      changed_when: false
+      retries: 5
+      delay: 2
+      until: app_container.stdout | trim | length > 0
 
     - name: Wait for the application container to become healthy
       ansible.builtin.command:
-        cmd: docker inspect --format={{ '{{' }}.State.Health.Status{{ '}}' }} ansible-docker-project-app-1
+        argv:
+          - docker
+          - inspect
+          - --format
+          - "{{ '{{' }}.State.Health.Status{{ '}}' }}"
+          - "{{ app_container.stdout | trim }}"
       register: app_health
       changed_when: false
-      retries: 10
+      retries: 12
       delay: 5
-      until: app_health.stdout == "healthy"
+      until: app_health.stdout | trim == "healthy"
 
     - name: Verify the application responds over HTTP
       ansible.builtin.uri:
@@ -37,4 +48,3 @@
     - name: Display application response
       ansible.builtin.debug:
         msg: "{{ app_response.content }}"
-
